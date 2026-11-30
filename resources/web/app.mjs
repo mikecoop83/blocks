@@ -1,4 +1,4 @@
-import { Game, SIZE, newGameID, parseGameID } from "./game.mjs?v=7";
+import { Game, SIZE, newGameID, parseGameID } from "./game.mjs?v=8";
 
 const board = document.querySelector("#board");
 const clearEffect = document.querySelector("#clear-effect");
@@ -15,6 +15,8 @@ const haptics = document.querySelector("#haptics");
 const hapticsState = document.querySelector("#haptics-state");
 const savedGameKey = "blocks.savedGame";
 const hapticsKey = "blocks.haptics";
+const lineClearVibration = [25, 20, 40, 20, 65];
+const boardClearVibration = [30, 25, 45, 25, 65, 65, 40, 25, 70, 30, 120];
 const toast = document.querySelector("#toast");
 const announcement = document.querySelector("#announcement");
 
@@ -262,7 +264,9 @@ function place(slot, target) {
   saveGame();
   renderPosition();
   animateClear(result.clearedBlocks);
-  if (hapticsEnabled) vibrate(result.lines ? [18, 24, 18] : 10);
+  if (hapticsEnabled && result.lines) {
+    vibrate(result.empty ? boardClearVibration : lineClearVibration);
+  }
 
   if (!gameOver.hidden) {
     undo.focus({ preventScroll: true });

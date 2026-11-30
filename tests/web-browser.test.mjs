@@ -326,7 +326,7 @@ test("resume restores progress and undo offline without overwriting a different 
   assert.ok(await resumed.locator("#undo").isDisabled());
 });
 
-test("optional haptics stay off until enabled and remember the setting after reload", { timeout: 30000 }, async t => {
+test("optional haptics distinguish line and board clears and skip ordinary placements", { timeout: 30000 }, async t => {
   const { page, context } = await openGame(t);
   await context.addInitScript(() => {
     window.vibrationCalls = [];
@@ -355,9 +355,20 @@ test("optional haptics stay off until enabled and remember the setting after rel
     await mouseDrop(page, move);
     if (move.cleared.length) break;
   }
-  const feedback = await calls();
-  assert.equal(feedback[0], 10);
-  assert.deepEqual(feedback.at(-1), [18, 24, 18]);
+  assert.deepEqual(await calls(), [[25, 20, 40, 20, 65]]);
+
+  // Put a single playable piece in the tray, with one gap in the last occupied line.
+  const nearlyClear = new Game(0x28n).snapshot();
+  nearlyClear.position.board[0].fill(2, 1);
+  nearlyClear.position.pieces = [0, null, null];
+  await page.evaluate(snapshot => {
+    localStorage.setItem("blocks.savedGame", JSON.stringify(snapshot));
+  }, nearlyClear);
+  await page.reload();
+  await page.locator(".cell").last().waitFor();
+  await mouseDrop(page, { slot: 0, row: 0, col: 0 });
+  assert.equal(await score(page), "311");
+  assert.deepEqual(await calls(), [[30, 25, 45, 25, 65, 65, 40, 25, 70, 30, 120]]);
 
   await page.locator("summary").click();
   await vibration.click();
