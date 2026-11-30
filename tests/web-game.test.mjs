@@ -85,3 +85,35 @@ test("undo restores the board, score and final piece before a new set", () => {
   assert.ok(game.place(2, 4, 4));
   assert.deepEqual(game.pieces, next);
 });
+
+test("a saved game retains undo, the queued tray and the seeded sequence", () => {
+  const game = new Game(0x839n);
+  const reload = game => Game.restore(JSON.parse(JSON.stringify(game.snapshot())));
+  assert.ok(game.place(0, 0, 0));
+  assert.ok(game.place(1, 0, 2));
+  const before = game.snapshot().position;
+  assert.ok(game.place(2, 0, 4));
+  const after = game.snapshot();
+  const resumed = reload(game);
+  assert.deepEqual(resumed.snapshot(), after);
+  assert.ok(resumed.undo());
+  assert.deepEqual(resumed.snapshot().position, before);
+
+  const afterUndo = reload(resumed);
+  assert.equal(afterUndo.canUndo, false);
+  assert.ok(afterUndo.place(2, 0, 4));
+  assert.deepEqual(afterUndo.snapshot(), after);
+  game.deal();
+  afterUndo.deal();
+  assert.deepEqual(afterUndo.pieces, game.pieces);
+});
+
+test("unknown save versions and malformed positions are ignored", () => {
+  const save = new Game(1n).snapshot();
+  assert.equal(Game.restore(null), null);
+  assert.equal(Game.restore({ ...save, version: 2 }), null);
+  assert.equal(Game.restore({ ...save, randomState: "bad-state" }), null);
+  assert.equal(Game.restore({ ...save, position: { ...save.position, pieces: [80, null, null] } }), null);
+  assert.equal(Game.restore({ ...save, position: { ...save.position, board: [] } }), null);
+  assert.equal(Game.restore({ ...save, nextPieces: [0, null, 0] }), null);
+});
