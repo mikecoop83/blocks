@@ -24,7 +24,7 @@ test("shared game IDs reproduce the same piece sequence", () => {
 
 test("a row and column clear together and award the empty-board bonus", () => {
   const game = new Game(1n);
-  const single = { width: 1, height: 1, color: 1, blocks: [[0, 0]] };
+  const single = { width: 1, height: 1, color: 2, blocks: [[0, 0]] };
   game.pieces = [single, single, null];
   for (let index = 1; index < 8; index++) {
     game.board[0][index] = 1;
@@ -37,6 +37,11 @@ test("a row and column clear together and award the empty-board bonus", () => {
 
   const move = game.place(0, 0, 0);
   assert.equal(move.lines, 2);
+  assert.equal(move.clearedBlocks.length, 15);
+  assert.deepEqual(move.clearedBlocks.find(block => block.row === 0 && block.col === 0),
+    { row: 0, col: 0, color: 2, vertical: false });
+  assert.deepEqual(move.clearedBlocks.find(block => block.row === 1 && block.col === 0),
+    { row: 1, col: 0, color: 1, vertical: true });
   assert.equal(move.empty, true);
   assert.equal(game.score, 321n);
   assert.deepEqual(game.pieces, [null, single, null]);

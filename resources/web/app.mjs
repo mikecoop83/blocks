@@ -1,6 +1,8 @@
-import { Game, SIZE, newGameID, parseGameID } from "./game.mjs?v=3";
+import { Game, SIZE, newGameID, parseGameID } from "./game.mjs?v=4";
 
 const board = document.querySelector("#board");
+const clearEffect = document.querySelector("#clear-effect");
+const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const score = document.querySelector("#score");
 const best = document.querySelector("#best");
 const finalScore = document.querySelector("#final-score");
@@ -133,6 +135,44 @@ function renderScores() {
   best.textContent = format.format(bestScore);
 }
 
+function animateClear(blocks) {
+  if (blocks.length === 0) return;
+
+  const { clientWidth, clientHeight } = document.documentElement;
+  const fragments = document.createDocumentFragment();
+  const movingBlocks = reduceMotion.matches ? [] : blocks;
+  for (const { row, col, color, vertical } of movingBlocks) {
+    const rect = cellAt(row, col).getBoundingClientRect();
+    const line = vertical ? col : row;
+    const position = vertical ? row : col;
+    const forward = line % 2 === 0;
+    const order = forward ? SIZE - 1 - position : position;
+    const travel = vertical
+      ? (forward ? clientHeight - rect.top + 12 : -rect.bottom - 12)
+      : (forward ? clientWidth - rect.left + 12 : -rect.right - 12);
+    const windup = (forward ? -1 : 1) * Math.min(rect.width * 0.15, 8);
+
+    const block = document.createElement("span");
+    block.className = "flying-block";
+    block.dataset.color = color;
+    block.style.left = `${rect.left}px`;
+    block.style.top = `${rect.top}px`;
+    block.style.width = `${rect.width}px`;
+    block.style.height = `${rect.height}px`;
+    block.style.setProperty("--travel-x", `${vertical ? 0 : travel}px`);
+    block.style.setProperty("--travel-y", `${vertical ? travel : 0}px`);
+    block.style.setProperty("--windup-x", `${vertical ? 0 : windup}px`);
+    block.style.setProperty("--windup-y", `${vertical ? windup : 0}px`);
+    // Blocks farther from the exit start later and travel faster.
+    block.style.animationDelay = `${order * 12 + (line % 3) * 7}ms`;
+    block.style.animationDuration = `${555 - order * 17 + ((row + col) % 3) * 8}ms`;
+    block.addEventListener("animationend", () => block.remove(), { once: true });
+    fragments.append(block);
+  }
+  for (const { row, col } of blocks) cellAt(row, col).classList.add("cleared");
+  clearEffect.append(fragments);
+}
+
 function renderPosition() {
   undo.disabled = !game.canUndo;
   cells.forEach(cell => cell.classList.remove("cleared"));
@@ -142,6 +182,7 @@ function renderPosition() {
 }
 
 function start(id, restoreFocus = false) {
+  clearEffect.replaceChildren();
   game = new Game(id);
   drag = null;
   menu.open = false;
@@ -171,7 +212,7 @@ function place(slot, target) {
   }
 
   renderPosition();
-  for (const [row, col] of result.cleared) cellAt(row, col).classList.add("cleared");
+  animateClear(result.clearedBlocks);
 
   if (game.gameOver) {
     finalScore.textContent = score.textContent;
@@ -237,6 +278,7 @@ tray.addEventListener("lostpointercapture", cancelDrag);
 
 undo.addEventListener("click", () => {
   if (!game.undo()) return;
+  clearEffect.replaceChildren();
   drag = null;
   gameOver.hidden = true;
   renderPosition();

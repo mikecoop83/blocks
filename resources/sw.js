@@ -1,13 +1,13 @@
-const CACHE_NAME = "blocks-web-v3";
+const CACHE_NAME = "blocks-web-v4";
 const ASSETS = [
   "/",
   "/logo.png",
   "/logo-192.png",
   "/logo-512.png",
   "/manifest.json",
-  "/web/blocks.css?v=3",
-  "/web/app.mjs?v=3",
-  "/web/game.mjs?v=3",
+  "/web/blocks.css?v=4",
+  "/web/app.mjs?v=4",
+  "/web/game.mjs?v=4",
 ];
 const cachedPaths = new Set(ASSETS);
 
@@ -22,7 +22,7 @@ self.addEventListener("install", event => {
 self.addEventListener("activate", event => {
   event.waitUntil((async () => {
     // blocks-v1 could serve the legacy HTML and WASM indefinitely.
-    await Promise.all(["blocks-v1", "blocks-web-v2"].map(name => caches.delete(name)));
+    await Promise.all(["blocks-v1", "blocks-web-v2", "blocks-web-v3"].map(name => caches.delete(name)));
     await self.clients.claim();
   })());
 });

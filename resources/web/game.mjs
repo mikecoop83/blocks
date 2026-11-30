@@ -91,7 +91,7 @@ export class Game {
         });
       });
       const lines = rows.filter(Boolean).length + cols.filter(Boolean).length;
-      return { cells, valid, cleared, lines };
+      return { cells, valid, cleared, lines, rows };
     }
     return { cells, valid, cleared, lines: 0 };
   }
@@ -136,12 +136,17 @@ export class Game {
       dealt,
     };
     move.cells.forEach(([r, c]) => { this.board[r][c] = this.pieces[slot].color; });
-    move.cleared.forEach(([r, c]) => { this.board[r][c] = 0; });
+    const clearedBlocks = move.cleared.map(([row, col]) => {
+      const color = this.board[row][col];
+      this.board[row][col] = 0;
+      // A block at an intersection belongs to the row for the animation.
+      return { row, col, color, vertical: !move.rows[row] };
+    });
     const empty = this.board.every(line => line.every(cell => !cell));
     const points = move.cells.length + move.lines * 10 + (empty ? 300 : 0);
     this.score += BigInt(points);
     this.pieces[slot] = null;
     if (dealt) this.deal();
-    return { ...move, points, empty };
+    return { ...move, points, empty, clearedBlocks };
   }
 }
