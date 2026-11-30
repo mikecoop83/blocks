@@ -1,4 +1,4 @@
-import { Game, SIZE, newGameID, parseGameID } from "./game.mjs?v=4";
+import { Game, SIZE, newGameID, parseGameID } from "./game.mjs?v=5";
 
 const board = document.querySelector("#board");
 const clearEffect = document.querySelector("#clear-effect");
@@ -183,8 +183,8 @@ function renderPosition() {
 
 function start(id, restoreFocus = false) {
   clearEffect.replaceChildren();
+  releaseDrag();
   game = new Game(id);
-  drag = null;
   menu.open = false;
   gameOver.hidden = true;
 
@@ -229,16 +229,37 @@ function dragTarget(event) {
   const rect = board.getBoundingClientRect();
   const piece = game.pieces[drag.slot];
   const x = event.clientX - rect.left;
-  // Lift touch previews above the finger, following the legacy drag behavior.
-  const lift = event.pointerType === "touch" ? (piece.height + 1) * rect.height / SIZE : 0;
+  let lift = 0;
+  if (event.pointerType === "touch") {
+    const cellHeight = rect.height / SIZE;
+    const viewport = window.visualViewport;
+    const visibleBottom = viewport ? viewport.offsetTop + viewport.height : document.documentElement.clientHeight;
+    // Keep the last placement row reachable when there is little room below the board.
+    const maxLift = Math.max(0, visibleBottom - rect.bottom + (piece.height - 0.5) * cellHeight);
+    lift = Math.min((piece.height + 1) * cellHeight, maxLift);
+  }
   const y = event.clientY - rect.top - lift;
   if (x < 0 || x >= rect.width || y >= rect.height || y < -lift) return null;
   return [Math.max(0, Math.floor(y * SIZE / rect.height)), Math.floor(x * SIZE / rect.width)];
 }
 
+function releaseDrag() {
+  if (!drag) return false;
+  const { id } = drag;
+  drag = null;
+  if (tray.hasPointerCapture(id)) tray.releasePointerCapture(id);
+  return true;
+}
+
+function cancelDrag() {
+  if (releaseDrag()) renderBoard();
+}
+
 tray.addEventListener("pointerdown", event => {
   const element = event.target.closest('[data-available="true"]');
-  if (!element || drag || !gameOver.hidden || !event.isPrimary || event.button !== 0) return;
+  if (!element || !gameOver.hidden || !event.isPrimary || event.button !== 0) return;
+  cancelDrag();
+  tray.setPointerCapture(event.pointerId);
   drag = {
     id: event.pointerId,
     slot: Number(element.dataset.slot),
@@ -247,7 +268,6 @@ tray.addEventListener("pointerdown", event => {
     moved: false,
     target: null,
   };
-  element.setPointerCapture(event.pointerId);
 });
 
 tray.addEventListener("pointermove", event => {
@@ -262,24 +282,27 @@ tray.addEventListener("pointerup", event => {
   if (drag?.id !== event.pointerId) return;
   const { slot, moved } = drag;
   const target = moved ? dragTarget(event) : null;
-  drag = null;
+  releaseDrag();
   if (target) place(slot, target);
   else renderBoard();
 });
 
-function cancelDrag(event) {
-  if (drag?.id !== event.pointerId) return;
-  drag = null;
-  renderBoard();
+function cancelPointerDrag(event) {
+  if (drag?.id === event.pointerId) cancelDrag();
 }
 
-tray.addEventListener("pointercancel", cancelDrag);
-tray.addEventListener("lostpointercapture", cancelDrag);
+tray.addEventListener("pointercancel", cancelPointerDrag);
+tray.addEventListener("lostpointercapture", cancelPointerDrag);
+window.addEventListener("blur", cancelDrag);
+window.addEventListener("pagehide", cancelDrag);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) cancelDrag();
+});
 
 undo.addEventListener("click", () => {
   if (!game.undo()) return;
   clearEffect.replaceChildren();
-  drag = null;
+  releaseDrag();
   gameOver.hidden = true;
   renderPosition();
   announce(`Move undone. Score ${score.textContent}.`);
@@ -317,8 +340,7 @@ document.addEventListener("keydown", event => {
   if (event.key === "Escape") {
     if (menu.open) menu.querySelector("summary").focus();
     menu.open = false;
-    drag = null;
-    renderBoard();
+    cancelDrag();
   }
   if (event.key.toLowerCase() === "m") toggleTheme();
   if (event.key.toLowerCase() === "r") start(newGameID(), true);

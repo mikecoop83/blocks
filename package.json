@@ -1,0 +1,11 @@
+{
+  "name": "blocks",
+  "private": true,
+  "scripts": {
+    "test": "node --test tests/web-game.test.mjs",
+    "test:browser": "./build.sh && node --test tests/web-browser.test.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.62.1"
+  }
+}

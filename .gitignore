@@ -35,3 +35,6 @@ resources/logo-180.png
 resources/logo-192.png
 resources/logo-512.png
 .DS_Store
+
+# Browser test dependencies
+node_modules/

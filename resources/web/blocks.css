@@ -74,12 +74,16 @@ details { position: relative; z-index: 3; }
   position: fixed;
   inset: 0;
   overflow: hidden;
+  overflow: clip;
   pointer-events: none;
   z-index: 2;
 }
 
+#clear-effect:empty { display: none; }
+
 .flying-block {
   position: absolute;
+  pointer-events: none;
   border-radius: 16%;
   animation: fly-clear both;
 }
