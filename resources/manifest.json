@@ -1,11 +1,11 @@
 {
   "name": "Blocks",
   "short_name": "Blocks",
-  "description": "Blocks Game",
+  "description": "Place blocks and clear lines.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#ffffff",
-  "theme_color": "#ffffff",
+  "background_color": "#f7f5ef",
+  "theme_color": "#f7f5ef",
   "icons": [
     {
       "src": "logo-192.png",
