@@ -153,14 +153,28 @@ test("mouse can place the next piece during a clear and after the animation ends
     const vectors = await effects.evaluateAll(blocks => blocks.map(block => {
       const x = parseFloat(block.style.getPropertyValue("--travel-x"));
       const y = parseFloat(block.style.getPropertyValue("--travel-y"));
-      return { x, y };
+      const { delay, duration } = block.getAnimations()[0].effect.getTiming();
+      return { x, y, exit: delay + duration };
     }));
     assert.equal(vectors.length, move.cleared.length);
-    vectors.forEach(({ x, y }, index) => {
-      assert.equal(x === 0, move.cleared[index].vertical);
-      assert.equal(y !== 0, move.cleared[index].vertical);
+    const lines = new Map();
+    vectors.forEach(({ x, y, exit }, index) => {
+      const { row, col, vertical } = move.cleared[index];
+      assert.equal(x === 0, vertical);
+      assert.equal(y !== 0, vertical);
       directions.add(x > 0 ? "right" : x < 0 ? "left" : y > 0 ? "down" : "up");
+      const key = vertical ? `column ${col}` : `row ${row}`;
+      const order = (vertical ? row : col) * Math.sign(x || y);
+      if (!lines.has(key)) lines.set(key, []);
+      lines.get(key).push({ order, exit });
     });
+    for (const line of lines.values()) {
+      line.sort((a, b) => b.order - a.order);
+      for (let index = 1; index < line.length; index++) {
+        assert.ok(line[index].exit - line[index - 1].exit >= 40,
+          "Blocks should exit in order with enough time to see each one leave");
+      }
+    }
     if (clears === 1) {
       await effects.evaluateAll(blocks => blocks.forEach(block => block.getAnimations()[0].pause()));
       pausedClear = true;

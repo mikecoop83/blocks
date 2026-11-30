@@ -1,4 +1,4 @@
-import { Game, SIZE, newGameID, parseGameID } from "./game.mjs?v=5";
+import { Game, SIZE, newGameID, parseGameID } from "./game.mjs?v=6";
 
 const board = document.querySelector("#board");
 const clearEffect = document.querySelector("#clear-effect");
@@ -163,9 +163,11 @@ function animateClear(blocks) {
     block.style.setProperty("--travel-y", `${vertical ? travel : 0}px`);
     block.style.setProperty("--windup-x", `${vertical ? 0 : windup}px`);
     block.style.setProperty("--windup-y", `${vertical ? windup : 0}px`);
-    // Blocks farther from the exit start later and travel faster.
-    block.style.animationDelay = `${order * 12 + (line % 3) * 7}ms`;
-    block.style.animationDuration = `${555 - order * 17 + ((row + col) % 3) * 8}ms`;
+    // Give each block its own exit time. Later blocks close the gap without overtaking.
+    const launch = order * 60;
+    const exit = 510 + order * 48;
+    block.style.animationDelay = `${launch + (line % 3) * 7}ms`;
+    block.style.animationDuration = `${exit - launch}ms`;
     block.addEventListener("animationend", () => block.remove(), { once: true });
     fragments.append(block);
   }
