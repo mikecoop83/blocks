@@ -188,6 +188,9 @@ test("mouse can place the next piece during a clear and after the animation ends
   const lastMove = moves.at(-1);
   assert.equal(await page.locator("#best").innerText(), lastMove.score.toString());
   assert.ok(await page.locator("#game-over").isVisible());
+  await page.reload();
+  await page.locator("#game-over").waitFor();
+  assert.equal(await score(page), lastMove.score.toString());
   await page.locator("#undo").click();
   assert.equal(await score(page), lastMove.before.toString());
   assert.ok(await page.locator("#game-over").isHidden());
@@ -287,4 +290,106 @@ test("retry, saved best score, offline play, and reduced motion survive the old 
   await page.locator(".cell").last().waitFor();
   assert.equal(await page.locator("#best").innerText(), "12,870");
   assert.equal(await page.locator("#pieces").innerHTML(), firstTray);
+});
+
+test("resume restores progress and undo offline without overwriting a different shared game", { timeout: 30000 }, async t => {
+  const { page, context } = await openGame(t);
+  const moves = firstFits();
+  await mouseDrop(page, moves[0]);
+  const firstBoard = await page.locator("#board").innerHTML();
+  await mouseDrop(page, moves[1]);
+  const board = await page.locator("#board").innerHTML();
+  const tray = await page.locator("#pieces").innerHTML();
+  const previousRun = page.url();
+  await page.waitForFunction(() => navigator.serviceWorker.controller);
+  await page.close();
+
+  const resumed = await context.newPage();
+  await resumed.goto(origin + "/?game=839");
+  await resumed.locator(".cell").last().waitFor();
+  assert.equal(await score(resumed), "0");
+  assert.equal(new URL(resumed.url()).searchParams.get("game"), "839");
+
+  await context.setOffline(true);
+  await resumed.goto(origin + "/");
+  await resumed.locator(".cell").last().waitFor();
+  assert.equal(resumed.url(), previousRun);
+  assert.equal(await score(resumed), moves[1].score.toString());
+  assert.equal(await resumed.locator("#board").innerHTML(), board);
+  assert.equal(await resumed.locator("#pieces").innerHTML(), tray);
+
+  await resumed.locator("#undo").click();
+  await resumed.reload();
+  await resumed.locator(".cell").last().waitFor();
+  assert.equal(await score(resumed), moves[0].score.toString());
+  assert.equal(await resumed.locator("#board").innerHTML(), firstBoard);
+  assert.ok(await resumed.locator("#undo").isDisabled());
+});
+
+test("optional haptics distinguish line and board clears and skip ordinary placements", { timeout: 30000 }, async t => {
+  const { page, context } = await openGame(t);
+  await context.addInitScript(() => {
+    window.vibrationCalls = [];
+    Object.defineProperty(navigator, "vibrate", {
+      value: pattern => { window.vibrationCalls.push(pattern); return true; },
+    });
+  });
+  await page.reload();
+  await page.locator(".cell").last().waitFor();
+  const calls = () => page.evaluate(() => window.vibrationCalls);
+  const vibration = page.getByRole("switch", { name: "Haptic feedback" });
+  const moves = firstFits();
+  await mouseDrop(page, moves[0]);
+  assert.deepEqual(await calls(), []);
+  await page.locator("summary").click();
+  assert.equal(await vibration.getAttribute("aria-checked"), "false");
+  await vibration.click();
+  assert.equal(await vibration.getAttribute("aria-checked"), "true");
+
+  await page.reload();
+  await page.locator(".cell").last().waitFor();
+  await page.locator("summary").click();
+  assert.equal(await vibration.getAttribute("aria-checked"), "true");
+  await page.locator("summary").click();
+  for (const move of moves.slice(1)) {
+    await mouseDrop(page, move);
+    if (move.cleared.length) break;
+  }
+  assert.deepEqual(await calls(), [[25, 20, 40, 20, 65]]);
+
+  // Put a single playable piece in the tray, with one gap in the last occupied line.
+  const nearlyClear = new Game(0x28n).snapshot();
+  nearlyClear.position.board[0].fill(2, 1);
+  nearlyClear.position.pieces = [0, null, null];
+  await page.evaluate(snapshot => {
+    localStorage.setItem("blocks.savedGame", JSON.stringify(snapshot));
+  }, nearlyClear);
+  await page.reload();
+  await page.locator(".cell").last().waitFor();
+  await mouseDrop(page, { slot: 0, row: 0, col: 0 });
+  assert.equal(await score(page), "311");
+  assert.deepEqual(await calls(), [[30, 25, 45, 25, 65, 65, 40, 25, 70, 30, 120]]);
+
+  await page.locator("summary").click();
+  await vibration.click();
+  assert.equal(await vibration.getAttribute("aria-checked"), "false");
+  await page.reload();
+  await page.locator(".cell").last().waitFor();
+  await page.locator("summary").click();
+  assert.equal(await vibration.getAttribute("aria-checked"), "false");
+});
+
+test("an unreadable save and unsupported haptics still allow a new run", { timeout: 15000 }, async t => {
+  const { page, context } = await openGame(t);
+  await context.addInitScript(() => {
+    localStorage.setItem("blocks.savedGame", "{");
+    Object.defineProperty(navigator, "vibrate", { value: undefined });
+  });
+  await page.reload();
+  await page.locator(".cell").last().waitFor();
+  await page.locator("summary").click();
+  assert.ok(await page.getByRole("switch", { name: "Haptic feedback unavailable" }).isDisabled());
+  await page.locator("summary").click();
+  await mouseDrop(page, firstFits()[0]);
+  assert.equal(await score(page), firstFits()[0].score.toString());
 });

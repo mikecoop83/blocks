@@ -7,32 +7,49 @@ const SHAPES = [
   ["###", "###"], ["#  ", "#  ", "###"], ["  #", "  #", "###"], [" # ", "###", " # "],
 ];
 
-function seededRandom(seed) {
-  // SplitMix64 uses the full game ID and keeps retries and shared links repeatable.
-  let state = seed;
-  return bound => {
-    state = BigInt.asUintN(64, state + 0x9e3779b97f4a7c15n);
-    let value = state;
-    value = BigInt.asUintN(64, (value ^ (value >> 30n)) * 0xbf58476d1ce4e5b9n);
-    value = BigInt.asUintN(64, (value ^ (value >> 27n)) * 0x94d049bb133111ebn);
-    return Number((value ^ (value >> 31n)) % BigInt(bound));
-  };
-}
-
 function rotate(shape) {
   return Array.from({ length: shape[0].length }, (_, col) => (
     shape.map((_, row) => shape[shape.length - 1 - row][col]).join("")
   ));
 }
 
-function pieceFrom(shape, color) {
+function pieceFrom(pattern, color) {
+  let shape = SHAPES[Math.floor(pattern / 4)];
+  for (let turn = 0; turn < pattern % 4; turn++) shape = rotate(shape);
   const blocks = [];
   shape.forEach((line, row) => {
     Array.from(line).forEach((block, col) => {
       if (block === "#") blocks.push([row, col]);
     });
   });
-  return { width: shape[0].length, height: shape.length, blocks, color };
+  return { width: shape[0].length, height: shape.length, blocks, color, pattern };
+}
+
+function savePosition({ board, pieces, score }) {
+  return {
+    board: board.map(row => [...row]),
+    pieces: pieces.map(piece => piece?.pattern ?? null),
+    score: score.toString(),
+  };
+}
+
+function readPieces(value) {
+  if (!Array.isArray(value) || value.length !== 3 || value.every(pattern => pattern === null)) return null;
+  if (!value.every(pattern => pattern === null ||
+    (Number.isInteger(pattern) && pattern >= 0 && pattern < SHAPES.length * 4))) return null;
+  return value.map((pattern, index) => pattern === null ? null : pieceFrom(pattern, index + 1));
+}
+
+function readPosition(value) {
+  if (!value || typeof value.score !== "string" || !/^\d{1,19}$/.test(value.score)) return null;
+  const { board } = value;
+  if (!Array.isArray(board) || board.length !== SIZE || !board.every(row =>
+    Array.isArray(row) && row.length === SIZE &&
+    row.every(color => Number.isInteger(color) && color >= 0 && color <= 3))) return null;
+  const pieces = readPieces(value.pieces);
+  const score = BigInt(value.score);
+  if (!pieces || score > 0x7fffffffffffffffn) return null;
+  return { board: board.map(row => [...row]), pieces, score };
 }
 
 export function parseGameID(value) {
@@ -52,23 +69,74 @@ export function newGameID() {
 export class Game {
   #previousMove = null;
   #nextPieces = null;
+  #randomState;
 
   constructor(id) {
     this.id = id;
-    this.random = seededRandom(id);
+    this.#randomState = id;
     this.board = Array.from({ length: SIZE }, () => Array(SIZE).fill(0));
     this.score = 0n;
     this.deal();
   }
 
+  #random(bound) {
+    // SplitMix64 uses the full game ID and keeps retries and shared links repeatable.
+    this.#randomState = BigInt.asUintN(64, this.#randomState + 0x9e3779b97f4a7c15n);
+    let value = this.#randomState;
+    value = BigInt.asUintN(64, (value ^ (value >> 30n)) * 0xbf58476d1ce4e5b9n);
+    value = BigInt.asUintN(64, (value ^ (value >> 27n)) * 0x94d049bb133111ebn);
+    return Number((value ^ (value >> 31n)) % BigInt(bound));
+  }
+
   deal() {
     this.pieces = this.#nextPieces ?? [1, 2, 3].map(color => {
-      let shape = SHAPES[this.random(SHAPES.length)];
-      const turns = this.random(4);
-      for (let i = 0; i < turns; i++) shape = rotate(shape);
-      return pieceFrom(shape, color);
+      const pattern = this.#random(SHAPES.length) * 4 + this.#random(4);
+      return pieceFrom(pattern, color);
     });
     this.#nextPieces = null;
+  }
+
+  snapshot() {
+    const previous = this.#previousMove;
+    return {
+      version: 1,
+      id: this.id.toString(16),
+      randomState: this.#randomState.toString(16),
+      position: savePosition(this),
+      previousMove: previous ? { ...savePosition(previous), dealt: previous.dealt } : null,
+      nextPieces: this.#nextPieces?.map(piece => piece.pattern) ?? null,
+    };
+  }
+
+  static restore(snapshot) {
+    if (snapshot?.version !== 1 || typeof snapshot.id !== "string" ||
+      !/^[0-9a-f]{1,16}$/i.test(snapshot.id) ||
+      typeof snapshot.randomState !== "string" || !/^[0-9a-f]{1,16}$/i.test(snapshot.randomState)) {
+      return null;
+    }
+    const id = parseGameID(snapshot.id);
+    const position = readPosition(snapshot.position);
+    if (!id || !position) return null;
+
+    let previous = null;
+    if (snapshot.previousMove !== null) {
+      const move = readPosition(snapshot.previousMove);
+      if (!move || typeof snapshot.previousMove.dealt !== "boolean") return null;
+      previous = { ...move, dealt: snapshot.previousMove.dealt };
+    }
+
+    let nextPieces = null;
+    if (snapshot.nextPieces !== null) {
+      nextPieces = readPieces(snapshot.nextPieces);
+      if (!nextPieces?.every(Boolean)) return null;
+    }
+
+    const game = new Game(id);
+    Object.assign(game, position);
+    game.#randomState = BigInt("0x" + snapshot.randomState);
+    game.#previousMove = previous;
+    game.#nextPieces = nextPieces;
+    return game;
   }
 
   preview(slot, row, col) {

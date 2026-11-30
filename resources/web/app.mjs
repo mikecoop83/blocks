@@ -1,4 +1,4 @@
-import { Game, SIZE, newGameID, parseGameID } from "./game.mjs?v=6";
+import { Game, SIZE, newGameID, parseGameID } from "./game.mjs?v=8";
 
 const board = document.querySelector("#board");
 const clearEffect = document.querySelector("#clear-effect");
@@ -11,6 +11,12 @@ const tray = document.querySelector("#pieces");
 const undo = document.querySelector("#undo");
 const menu = document.querySelector("#menu");
 const theme = document.querySelector("#theme");
+const haptics = document.querySelector("#haptics");
+const hapticsState = document.querySelector("#haptics-state");
+const savedGameKey = "blocks.savedGame";
+const hapticsKey = "blocks.haptics";
+const lineClearVibration = [25, 20, 40, 20, 65];
+const boardClearVibration = [30, 25, 45, 25, 65, 65, 40, 25, 70, 30, 120];
 const toast = document.querySelector("#toast");
 const announcement = document.querySelector("#announcement");
 
@@ -28,6 +34,18 @@ function writeStorage(key, value) {
   } catch {
     // The game remains playable if this browser blocks local storage.
   }
+}
+
+function loadGame() {
+  try {
+    return Game.restore(JSON.parse(readStorage(savedGameKey)));
+  } catch {
+    return null;
+  }
+}
+
+function saveGame() {
+  writeStorage(savedGameKey, JSON.stringify(game.snapshot()));
 }
 
 function parseBest(value) {
@@ -57,6 +75,7 @@ let game;
 let drag = null;
 let bestScore = parseBest(readStorage("highscore"));
 let toastTimer;
+let hapticsEnabled = readStorage(hapticsKey) === "on";
 
 const format = new Intl.NumberFormat();
 const cellAt = (row, col) => cells[row * SIZE + col];
@@ -85,6 +104,29 @@ function toggleTheme() {
   setTheme(dark);
   writeStorage("displaymode", dark ? "dark" : "normal");
 }
+
+function renderHaptics() {
+  const supported = typeof navigator.vibrate === "function";
+  haptics.disabled = !supported;
+  haptics.setAttribute("aria-checked", String(supported && hapticsEnabled));
+  hapticsState.textContent = supported ? (hapticsEnabled ? "On" : "Off") : "Unavailable";
+  if (!supported) haptics.setAttribute("aria-label", "Haptic feedback unavailable");
+}
+
+function vibrate(pattern) {
+  try {
+    navigator.vibrate?.(pattern);
+  } catch {
+    // Feedback can be blocked by the device or browser.
+  }
+}
+
+haptics.addEventListener("click", () => {
+  hapticsEnabled = !hapticsEnabled;
+  writeStorage(hapticsKey, hapticsEnabled ? "on" : "off");
+  renderHaptics();
+  vibrate(hapticsEnabled ? 12 : 0);
+});
 
 function renderBoard() {
   const preview = drag?.target ? game.preview(drag.slot, ...drag.target) : null;
@@ -181,21 +223,27 @@ function renderPosition() {
   renderPieces();
   renderBoard();
   renderScores();
+  gameOver.hidden = !game.gameOver;
+  if (!gameOver.hidden) finalScore.textContent = score.textContent;
 }
 
-function start(id, restoreFocus = false) {
+function showGame(nextGame, restoreFocus = false) {
   clearEffect.replaceChildren();
   releaseDrag();
-  game = new Game(id);
+  game = nextGame;
   menu.open = false;
-  gameOver.hidden = true;
 
   const url = new URL(location.href);
-  url.searchParams.set("game", id.toString(16));
+  url.searchParams.set("game", game.id.toString(16));
   history.replaceState(history.state, "", url);
   renderPosition();
 
   if (restoreFocus) menu.querySelector("summary").focus({ preventScroll: true });
+}
+
+function start(id) {
+  showGame(new Game(id), true);
+  saveGame();
 }
 
 function place(slot, target) {
@@ -213,12 +261,14 @@ function place(slot, target) {
     writeStorage("highscore", bestScore.toString());
   }
 
+  saveGame();
   renderPosition();
   animateClear(result.clearedBlocks);
+  if (hapticsEnabled && result.lines) {
+    vibrate(result.empty ? boardClearVibration : lineClearVibration);
+  }
 
-  if (game.gameOver) {
-    finalScore.textContent = score.textContent;
-    gameOver.hidden = false;
+  if (!gameOver.hidden) {
     undo.focus({ preventScroll: true });
     announce(`No moves left. Final score ${score.textContent}.`);
   } else {
@@ -305,7 +355,7 @@ undo.addEventListener("click", () => {
   if (!game.undo()) return;
   clearEffect.replaceChildren();
   releaseDrag();
-  gameOver.hidden = true;
+  saveGame();
   renderPosition();
   announce(`Move undone. Score ${score.textContent}.`);
 });
@@ -330,8 +380,8 @@ document.addEventListener("click", event => {
     menu.querySelector("summary").focus();
     copyLink();
   }
-  if (action === "retry") start(game.id, true);
-  if (action === "new") start(newGameID(), true);
+  if (action === "retry") start(game.id);
+  if (action === "new") start(newGameID());
   if (!menu.contains(event.target)) menu.open = false;
 });
 
@@ -345,10 +395,14 @@ document.addEventListener("keydown", event => {
     cancelDrag();
   }
   if (event.key.toLowerCase() === "m") toggleTheme();
-  if (event.key.toLowerCase() === "r") start(newGameID(), true);
+  if (event.key.toLowerCase() === "r") start(newGameID());
 });
 
 window.addEventListener("storage", event => {
+  if (event.key === hapticsKey) {
+    hapticsEnabled = event.newValue === "on";
+    renderHaptics();
+  }
   if (event.key !== "highscore") return;
   const updated = parseBest(event.newValue);
   if (updated > bestScore) {
@@ -358,7 +412,12 @@ window.addEventListener("storage", event => {
 });
 
 setTheme(readStorage("displaymode") === "dark");
-start(parseGameID(new URLSearchParams(location.search).get("game")) ?? newGameID());
+renderHaptics();
+const requestedID = parseGameID(new URLSearchParams(location.search).get("game"));
+const savedGame = loadGame();
+showGame(savedGame && (!requestedID || savedGame.id === requestedID)
+  ? savedGame
+  : new Game(requestedID ?? newGameID()));
 
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("/sw.js").catch(error => {
