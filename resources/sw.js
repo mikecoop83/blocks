@@ -1,14 +1,13 @@
-const CACHE_NAME = "blocks-web-v2";
+const CACHE_NAME = "blocks-web-v3";
 const ASSETS = [
   "/",
   "/logo.png",
   "/logo-192.png",
   "/logo-512.png",
   "/manifest.json",
-  "/web/blocks.css",
-  "/web/app.mjs",
-  "/web/game.mjs",
-  "/web/legacy-rng.mjs",
+  "/web/blocks.css?v=3",
+  "/web/app.mjs?v=3",
+  "/web/game.mjs?v=3",
 ];
 const cachedPaths = new Set(ASSETS);
 
@@ -23,7 +22,7 @@ self.addEventListener("install", event => {
 self.addEventListener("activate", event => {
   event.waitUntil((async () => {
     // blocks-v1 could serve the legacy HTML and WASM indefinitely.
-    await caches.delete("blocks-v1");
+    await Promise.all(["blocks-v1", "blocks-web-v2"].map(name => caches.delete(name)));
     await self.clients.claim();
   })());
 });
@@ -41,7 +40,7 @@ self.addEventListener("fetch", event => {
         return (await cache.match("/")) ?? Response.error();
       }
     })());
-  } else if (cachedPaths.has(url.pathname)) {
+  } else if (cachedPaths.has(url.pathname + url.search)) {
     event.respondWith((async () => {
       const cache = await caches.open(CACHE_NAME);
       return (await cache.match(event.request)) ?? fetch(event.request);

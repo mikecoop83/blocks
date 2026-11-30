@@ -9,17 +9,14 @@ function shapeOf({ width, height, blocks }) {
   return rows.map(row => row.join("")).join("/");
 }
 
-test("legacy link seeds reproduce the Go piece order and rotation", () => {
-  // Fixtures recorded from lib.RandomRotatedPiece using Go 1.23.
-  const fixtures = [
-    ["1", ["#./##/.#", "#/#", "#../#../###", "..#/..#/###", "##/##/##", "#/#/#/#/#"]],
-    ["ffffffffffffffff", ["##/##/##", "##/##", "###/..#/..#", "###/###", "#./##/.#", "#/#/#"]],
-  ];
-  for (const [id, expected] of fixtures) {
-    const game = new Game(parseGameID(id));
-    const first = game.pieces.map(shapeOf);
+test("shared game IDs reproduce the same piece sequence", () => {
+  const id = parseGameID("ffffffffffffffff");
+  const game = new Game(id);
+  const retry = new Game(id);
+  for (let set = 0; set < 5; set++) {
+    assert.deepEqual(game.pieces.map(shapeOf), retry.pieces.map(shapeOf));
     game.deal();
-    assert.deepEqual([...first, ...game.pieces.map(shapeOf)], expected);
+    retry.deal();
   }
   assert.equal(parseGameID("10000000000000000"), null);
   assert.equal(parseGameID("invalid"), null);
@@ -43,15 +40,43 @@ test("a row and column clear together and award the empty-board bonus", () => {
   assert.equal(move.empty, true);
   assert.equal(game.score, 321n);
   assert.deepEqual(game.pieces, [null, single, null]);
+  assert.equal(game.undo(), true);
+  assert.equal(game.score, 0n);
+  assert.equal(game.preview(0, 0, 0).cleared.length, 15);
+  assert.deepEqual(game.pieces, [single, single, null]);
+  assert.ok(game.place(0, 0, 0));
   game.place(1, 7, 7);
   assert.ok(game.pieces.every(Boolean));
 });
 
 test("placement snaps to the edge and game over considers the whole board", () => {
-  const game = new Game(1n);
+  const game = new Game(0x839n);
   assert.deepEqual(game.preview(0, 7, 7).cells, [[5, 6], [6, 6], [6, 7], [7, 7]]);
   game.board.forEach(row => row.fill(1));
   assert.equal(game.gameOver, true);
   game.board[6][7] = game.board[7][7] = 0;
   assert.equal(game.gameOver, false);
+});
+
+test("undo restores the board, score and final piece before a new set", () => {
+  const game = new Game(0x839n);
+  assert.equal(game.canUndo, false);
+  assert.ok(game.place(0, 0, 0));
+  assert.ok(game.place(1, 0, 2));
+
+  const board = game.board.map(row => [...row]);
+  const pieces = [...game.pieces];
+  const score = game.score;
+  assert.ok(game.place(2, 0, 4));
+  const next = [...game.pieces];
+  assert.equal(game.place(0, 0, 0), null);
+  assert.equal(game.undo(), true);
+  assert.equal(game.canUndo, false);
+  assert.equal(game.undo(), false);
+  assert.deepEqual(game.board, board);
+  assert.deepEqual(game.pieces, pieces);
+  assert.equal(game.score, score);
+
+  assert.ok(game.place(2, 4, 4));
+  assert.deepEqual(game.pieces, next);
 });

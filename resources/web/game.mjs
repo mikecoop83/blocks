@@ -1,5 +1,3 @@
-import { legacyRandom } from "./legacy-rng.mjs";
-
 export const SIZE = 8;
 const SHAPES = [
   ["#"], ["##"], ["###"], ["####"], ["#####"],
@@ -8,6 +6,18 @@ const SHAPES = [
   ["##", " #"], ["# ", "##"], ["#  ", " # ", "  #"], ["# ", " #"],
   ["###", "###"], ["#  ", "#  ", "###"], ["  #", "  #", "###"], [" # ", "###", " # "],
 ];
+
+function seededRandom(seed) {
+  // SplitMix64 uses the full game ID and keeps retries and shared links repeatable.
+  let state = seed;
+  return bound => {
+    state = BigInt.asUintN(64, state + 0x9e3779b97f4a7c15n);
+    let value = state;
+    value = BigInt.asUintN(64, (value ^ (value >> 30n)) * 0xbf58476d1ce4e5b9n);
+    value = BigInt.asUintN(64, (value ^ (value >> 27n)) * 0x94d049bb133111ebn);
+    return Number((value ^ (value >> 31n)) % BigInt(bound));
+  };
+}
 
 function rotate(shape) {
   return Array.from({ length: shape[0].length }, (_, col) => (
@@ -40,21 +50,25 @@ export function newGameID() {
 }
 
 export class Game {
+  #previousMove = null;
+  #nextPieces = null;
+
   constructor(id) {
     this.id = id;
-    this.random = legacyRandom(id);
+    this.random = seededRandom(id);
     this.board = Array.from({ length: SIZE }, () => Array(SIZE).fill(0));
     this.score = 0n;
     this.deal();
   }
 
   deal() {
-    this.pieces = [1, 2, 3].map(color => {
+    this.pieces = this.#nextPieces ?? [1, 2, 3].map(color => {
       let shape = SHAPES[this.random(SHAPES.length)];
       const turns = this.random(4);
       for (let i = 0; i < turns; i++) shape = rotate(shape);
       return pieceFrom(shape, color);
     });
+    this.#nextPieces = null;
   }
 
   preview(slot, row, col) {
@@ -95,16 +109,39 @@ export class Game {
     return !this.pieces.some(piece => piece && this.canPlace(piece));
   }
 
+  get canUndo() {
+    return this.#previousMove !== null;
+  }
+
+  undo() {
+    const previous = this.#previousMove;
+    if (!previous) return false;
+    // Reuse the same set if play crosses this deal again after undoing.
+    if (previous.dealt) this.#nextPieces = this.pieces;
+    this.board = previous.board;
+    this.pieces = previous.pieces;
+    this.score = previous.score;
+    this.#previousMove = null;
+    return true;
+  }
+
   place(slot, row, col) {
     const move = this.preview(slot, row, col);
     if (!move?.valid) return null;
+    const dealt = this.pieces.every((piece, index) => !piece || index === slot);
+    this.#previousMove = {
+      board: this.board.map(line => [...line]),
+      pieces: [...this.pieces],
+      score: this.score,
+      dealt,
+    };
     move.cells.forEach(([r, c]) => { this.board[r][c] = this.pieces[slot].color; });
     move.cleared.forEach(([r, c]) => { this.board[r][c] = 0; });
     const empty = this.board.every(line => line.every(cell => !cell));
     const points = move.cells.length + move.lines * 10 + (empty ? 300 : 0);
     this.score += BigInt(points);
     this.pieces[slot] = null;
-    if (this.pieces.every(piece => !piece)) this.deal();
+    if (dealt) this.deal();
     return { ...move, points, empty };
   }
 }
